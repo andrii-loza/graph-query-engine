@@ -1,0 +1,10 @@
+node_modules
+dist
+*.log
+.env
+.git
+CLAUDE.md
+PROGRESS.md
+TASK.md
+*.pdf
+*.png

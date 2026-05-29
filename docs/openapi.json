@@ -1,0 +1,213 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Service Architecture Graph Query Engine",
+    "description": "RESTful API for querying a service architecture graph with composable filters",
+    "version": "1.0.0"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:3000",
+      "description": "Local"
+    }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Health check",
+        "tags": ["System"],
+        "responses": {
+          "200": {
+            "description": "Service is healthy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": { "type": "string", "example": "ok" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/graph": {
+      "get": {
+        "summary": "Get full graph",
+        "description": "Returns all nodes and edges without filtering",
+        "tags": ["Graph"],
+        "responses": {
+          "200": {
+            "description": "Full graph structure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "nodes": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/GraphNode" }
+                    },
+                    "edges": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/GraphEdge" }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/routes": {
+      "get": {
+        "summary": "Get filtered routes",
+        "description": "Returns routes (full paths) through the graph. Filters combine with AND logic — all active filters must match for a route to be included.",
+        "tags": ["Graph"],
+        "parameters": [
+          {
+            "name": "startPublic",
+            "in": "query",
+            "required": false,
+            "description": "Only routes starting from a public service (publicExposed: true)",
+            "schema": { "type": "boolean" }
+          },
+          {
+            "name": "endSink",
+            "in": "query",
+            "required": false,
+            "description": "Only routes ending in a sink node (kind !== 'service', e.g. rds, sqs)",
+            "schema": { "type": "boolean" }
+          },
+          {
+            "name": "hasVulnerability",
+            "in": "query",
+            "required": false,
+            "description": "Only routes containing at least one node with vulnerabilities",
+            "schema": { "type": "boolean" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Filtered routes with participating nodes and edges",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/GraphResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameters",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/filters": {
+      "get": {
+        "summary": "Get available filters",
+        "description": "Returns the list of registered filter names that can be used as query parameters in /api/routes",
+        "tags": ["Graph"],
+        "responses": {
+          "200": {
+            "description": "List of filter names",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "filters": {
+                      "type": "array",
+                      "items": { "type": "string" },
+                      "example": ["startPublic", "endSink", "hasVulnerability"]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Vulnerability": {
+        "type": "object",
+        "properties": {
+          "file": { "type": "string", "example": "train-ticket/ts-auth-service/src/main/java/auth/service/impl/UserServiceImpl.java" },
+          "severity": { "type": "string", "enum": ["low", "medium", "high", "critical"], "example": "medium" },
+          "message": { "type": "string", "example": "Detected string concatenation with a non-literal variable in a SQL statement." },
+          "metadata": {
+            "type": "object",
+            "properties": {
+              "cwe": { "type": "string", "example": "CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')" }
+            }
+          }
+        }
+      },
+      "GraphNode": {
+        "type": "object",
+        "required": ["name", "kind"],
+        "properties": {
+          "name": { "type": "string", "example": "auth-service" },
+          "kind": { "type": "string", "enum": ["service", "rds", "sqs"], "example": "service" },
+          "language": { "type": "string", "example": "java" },
+          "path": { "type": "string", "example": "train-ticket/ts-auth-service" },
+          "publicExposed": { "type": "boolean", "example": false },
+          "vulnerabilities": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Vulnerability" }
+          },
+          "metadata": { "type": "object" }
+        }
+      },
+      "GraphEdge": {
+        "type": "object",
+        "required": ["from", "to"],
+        "properties": {
+          "from": { "type": "string", "example": "auth-service" },
+          "to": { "type": "string", "example": "prod-postgresdb" }
+        }
+      },
+      "GraphResponse": {
+        "type": "object",
+        "properties": {
+          "nodes": {
+            "type": "array",
+            "description": "Only nodes participating in matched routes",
+            "items": { "$ref": "#/components/schemas/GraphNode" }
+          },
+          "edges": {
+            "type": "array",
+            "description": "Only edges between participating nodes",
+            "items": { "$ref": "#/components/schemas/GraphEdge" }
+          },
+          "routes": {
+            "type": "array",
+            "description": "Each route is an ordered array of node names representing a full path",
+            "items": {
+              "type": "array",
+              "items": { "type": "string" }
+            },
+            "example": [["frontend", "admin-basic-info-service", "contacts-service"]]
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": { "type": "string" },
+          "details": { "type": "array", "items": { "type": "object" } }
+        }
+      }
+    }
+  }
+}
